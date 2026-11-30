@@ -95,6 +95,20 @@
   .cal-word { color: var(--cal); font-weight: 700; }
   .probe-word { color: var(--probe); font-weight: 700; }
 
+  .tabs { display: flex; gap: 4px; margin: 0 0 24px; border-bottom: 1px solid var(--line); }
+  .tab { background: transparent; color: var(--muted); border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 8px 14px; font-weight: 600; }
+  .tab[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
+  #playground { position: fixed; inset: 0; z-index: 900; display: flex; max-width: none; min-height: 0; margin: 0; padding: 0; }
+  #pgView { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; background: #000; overflow: hidden; }
+  #pgCanvas { display: block; max-width: 100%; max-height: 100%; touch-action: none; }
+  #pgPanel { width: 330px; flex: none; overflow-y: auto; padding: 20px; border-left: 1px solid var(--line); background: var(--bg); }
+  #pgPanel h2 { margin: 22px 0 8px; font-size: 16px; }
+  #pgPanel label { margin-bottom: 12px; }
+  #pgPanel .row { margin: 10px 0; gap: 8px; }
+  #pgPanel input[type=range] { display: block; width: 100%; margin-top: 4px; }
+  #pgPanel output { font-weight: 400; color: var(--muted); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  #playground.nopanel #pgPanel { display: none; }
   #show { position: fixed; inset: 0; z-index: 1000; background: #000; cursor: none; }
   #cross { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #fff; font-size: 48px; line-height: 1; }
   #show img, #show video { position: absolute; display: block; }
@@ -108,6 +122,10 @@
 <body>
 
 <section id="setup">
+  <nav class="tabs" aria-label="Mode">
+    <button type="button" class="tab" aria-current="page">Study</button>
+    <button type="button" class="tab" id="tabPlay">Playground</button>
+  </nav>
   <h1 id="setupTitle">Gaze lab</h1>
   <p id="rerunNote" hidden></p>
   <p>This page tracks your gaze with the webcam while you look at images and videos. The camera video and your gaze data stay on this computer and are never uploaded. At the end you download a gaze table, overlay videos, heatmaps and scanpaths.</p>
@@ -203,6 +221,82 @@
     <li>Stay in full screen and do not switch to other windows.</li>
   </ul>
   <div class="row"><button id="beginCal" type="button">Begin calibration</button></div>
+</section>
+
+<section id="playground" hidden>
+  <div id="pgView"><canvas id="pgCanvas" width="1600" height="1000" aria-label="Drawing made with your gaze"></canvas></div>
+  <aside id="pgPanel">
+    <nav class="tabs" aria-label="Mode">
+      <button type="button" class="tab" id="tabStudy">Study</button>
+      <button type="button" class="tab" aria-current="page">Playground</button>
+    </nav>
+    <p class="muted">Draw on an image with your eyes and see the line as it is made. Nothing is stored or uploaded unless you save it.</p>
+    <label>Image
+      <small>Without an image you draw on a blank page.</small>
+      <input id="pgFile" type="file" accept="image/*">
+    </label>
+
+    <h2>Input</h2>
+    <label class="check"><input type="radio" name="pgMode" value="eyes" checked> Eyes, with the webcam</label>
+    <label class="check"><input type="radio" name="pgMode" value="mouse"> Mouse, to try the settings without the camera</label>
+    <div class="row">
+      <button id="pgCam" type="button" class="small">Start camera</button>
+      <button id="pgCal" type="button" class="small secondary" hidden>Calibrate</button>
+    </div>
+    <label class="check" id="pgPrevWrap" hidden><input id="pgPreview" type="checkbox" checked> Show camera preview</label>
+    <p id="pgStatus" class="muted" role="status"></p>
+    <div class="row">
+      <button id="pgPause" type="button" class="small secondary">Pause</button>
+      <button id="pgUndo" type="button" class="small secondary">Undo</button>
+      <button id="pgClear" type="button" class="small secondary">Clear</button>
+    </div>
+
+    <h2>Line</h2>
+    <label class="check"><input id="pgKeep" type="checkbox" checked> Keep the whole line</label>
+    <label>Trail length <output id="pgTrailOut"></output>
+      <small>Used when the whole line is not kept.</small>
+      <input id="pgTrail" type="range" min="0.2" max="10" step="0.1" value="1.5">
+    </label>
+    <div class="pair">
+      <label>Colour<input id="pgColor" type="color" value="#ffdc00"></label>
+      <label>Background<input id="pgBg" type="color" value="#ffffff"></label>
+    </div>
+    <label>Width <output id="pgWidthOut"></output>
+      <input id="pgWidth" type="range" min="0.5" max="60" step="0.5" value="6">
+    </label>
+    <label>Opacity <output id="pgAlphaOut"></output>
+      <input id="pgAlpha" type="range" min="5" max="100" step="1" value="80">
+    </label>
+    <label>Smoothing <output id="pgSmoothOut"></output>
+      <small>Averages the last gaze samples. Higher values give a calmer but slower line.</small>
+      <input id="pgSmooth" type="range" min="1" max="20" step="1" value="4">
+    </label>
+    <label class="check"><input id="pgLift" type="checkbox" checked> Lift the pen when the gaze leaves the image</label>
+
+    <h2>Gaze dot</h2>
+    <label class="check"><input id="pgDot" type="checkbox" checked> Show the current gaze point</label>
+    <div class="pair">
+      <label>Colour<input id="pgDotColor" type="color" value="#ff2828"></label>
+      <label>Radius <output id="pgDotSizeOut"></output><input id="pgDotSize" type="range" min="2" max="60" step="1" value="14"></label>
+    </div>
+
+    <h2>Image</h2>
+    <label>Image opacity <output id="pgImgAlphaOut"></output>
+      <input id="pgImgAlpha" type="range" min="0" max="100" step="1" value="100">
+    </label>
+
+    <h2>Save</h2>
+    <div class="row">
+      <button id="pgSaveImg" type="button" class="small secondary">Save image</button>
+      <button id="pgSaveLine" type="button" class="small secondary">Save line only</button>
+      <button id="pgRec" type="button" class="small secondary">Record video</button>
+    </div>
+    <div class="row">
+      <button id="pgFull" type="button" class="small secondary">Full screen</button>
+      <button id="pgHide" type="button" class="small secondary">Hide panel</button>
+    </div>
+    <p class="muted">Keys: P pause, Z undo, C clear, H show or hide this panel.</p>
+  </aside>
 </section>
 
 <div id="stage" hidden>
@@ -406,7 +500,7 @@
   const ed = { mode: 'analysis', stimuli: new Map(), media: new Map(), stim: null, bg: null, drag: null, k: 1 };
   let anReturn = 'setup';
 
-  const sections = ['setup', 'camera', 'intro', 'stage', 'result', 'show', 'done', 'analyse'];
+  const sections = ['setup', 'camera', 'intro', 'stage', 'result', 'show', 'done', 'analyse', 'playground'];
   function show(id) { for (const s of sections) $(s).hidden = s !== id; }
   function place(el, fx, fy) {
     el.style.left = fx * window.innerWidth + 'px';
@@ -456,6 +550,21 @@
     latest = { x: d.x, y: d.y, t: elapsed };
     if (collecting) collecting.push(latest);
     if (current) current.onSample(d.x, d.y);
+    if (pg.active && pg.mode === 'eyes') pgSample(d.x, d.y);
+  }
+
+  // Starts WebGazer once per page. Study and playground share the camera and the calibration.
+  let camOn = false;
+  async function ensureCamera() {
+    if (camOn) { webgazer.resume(); return; }
+    let failed = false;
+    webgazer.params.faceMeshSolutionPath = './mediapipe/face_mesh';
+    webgazer.saveDataAcrossSessions(false);
+    webgazer.setRegression('ridge');
+    webgazer.setGazeListener(onGaze);
+    await webgazer.begin(() => { failed = true; });
+    if (failed) throw new Error('Camera access was blocked. Allow the camera for this page in the address bar and try again.');
+    camOn = true;
   }
 
   async function startCamera() {
@@ -469,13 +578,7 @@
     }
     $('startCam').disabled = true;
     try {
-      let failed = false;
-      webgazer.params.faceMeshSolutionPath = './mediapipe/face_mesh';
-      webgazer.saveDataAcrossSessions(false);
-      webgazer.setRegression('ridge');
-      webgazer.setGazeListener(onGaze);
-      await webgazer.begin(() => { failed = true; });
-      if (failed) throw new Error('Camera access was blocked. Allow the camera for this page in the address bar and try again.');
+      await ensureCamera();
       webgazer.showVideoPreview(true);
       webgazer.showPredictionPoints(false);
       webgazer.showFaceOverlay(false);
@@ -886,6 +989,308 @@
     } catch (e) {
       $('doneStatus').textContent = 'Heatmaps and scanpaths could not be made. The gaze table above is complete and can be analysed later.';
     }
+  }
+
+  /* ---------- Playground ---------- */
+
+  // Points are kept in canvas pixels. Finished strokes are drawn once onto a cache canvas,
+  // so a long drawing does not get slower. Each stroke keeps the style it was drawn with.
+  const pg = {
+    active: false, mode: 'eyes', paused: false, calibrated: false,
+    img: null, W: 1600, H: 1000,
+    strokes: [], cur: null, trail: [], smooth: [], dotPos: null,
+    cache: document.createElement('canvas'), raf: 0, rec: null, chunks: []
+  };
+  const MAX_PG_SIDE = 2400;
+  const MAX_STROKE_POINTS = 1500;
+
+  function pgOpts() {
+    return {
+      keep: $('pgKeep').checked,
+      trailMs: parseFloat($('pgTrail').value) * 1000,
+      color: $('pgColor').value,
+      bg: $('pgBg').value,
+      width: parseFloat($('pgWidth').value),
+      alpha: parseFloat($('pgAlpha').value) / 100,
+      smooth: parseInt($('pgSmooth').value, 10),
+      lift: $('pgLift').checked,
+      dot: $('pgDot').checked,
+      dotColor: $('pgDotColor').value,
+      dotSize: parseFloat($('pgDotSize').value),
+      imgAlpha: parseFloat($('pgImgAlpha').value) / 100
+    };
+  }
+
+  function pgOutputs() {
+    $('pgTrailOut').textContent = parseFloat($('pgTrail').value).toFixed(1) + ' s';
+    $('pgWidthOut').textContent = $('pgWidth').value + ' px';
+    $('pgAlphaOut').textContent = $('pgAlpha').value + '%';
+    $('pgSmoothOut').textContent = $('pgSmooth').value === '1' ? 'off' : $('pgSmooth').value + ' samples';
+    $('pgDotSizeOut').textContent = $('pgDotSize').value + ' px';
+    $('pgImgAlphaOut').textContent = $('pgImgAlpha').value + '%';
+  }
+
+  function drawStroke(c, st) {
+    if (st.pts.length < 2) return;
+    c.save();
+    c.globalAlpha = st.alpha;
+    c.strokeStyle = st.color;
+    c.lineWidth = st.width;
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath();
+    st.pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+    c.stroke();
+    c.restore();
+  }
+
+  function pgRebuildCache() {
+    pg.cache.width = pg.W; pg.cache.height = pg.H;
+    const c = pg.cache.getContext('2d');
+    for (const st of pg.strokes) drawStroke(c, st);
+  }
+
+  function pgEndStroke() {
+    if (pg.cur && pg.cur.pts.length > 1) {
+      pg.strokes.push(pg.cur);
+      drawStroke(pg.cache.getContext('2d'), pg.cur);
+    }
+    pg.cur = null;
+  }
+
+  function pgLiftPen() {
+    pgEndStroke();
+    pg.smooth = [];
+    pg.trail = [];
+  }
+
+  function pgSample(x, y) {
+    if (pg.paused) return;
+    const r = $('pgCanvas').getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const o = pgOpts();
+    pg.smooth.push([(x - r.left) / r.width * pg.W, (y - r.top) / r.height * pg.H]);
+    while (pg.smooth.length > o.smooth) pg.smooth.shift();
+    const px = pg.smooth.reduce((a, p) => a + p[0], 0) / pg.smooth.length;
+    const py = pg.smooth.reduce((a, p) => a + p[1], 0) / pg.smooth.length;
+    const inside = px >= 0 && py >= 0 && px <= pg.W && py <= pg.H;
+    pg.dotPos = inside ? { x: px, y: py } : null;
+    if (!inside && o.lift) { pgLiftPen(); return; }
+    pg.trail.push({ t: performance.now(), x: px, y: py });
+    if (!pg.cur) pg.cur = { color: o.color, width: o.width, alpha: o.alpha, pts: [] };
+    pg.cur.pts.push([px, py]);
+    // Very long strokes are split so the live stroke stays cheap to redraw
+    if (pg.cur.pts.length > MAX_STROKE_POINTS) {
+      const last = pg.cur.pts[pg.cur.pts.length - 1];
+      pgEndStroke();
+      pg.cur = { color: o.color, width: o.width, alpha: o.alpha, pts: [last] };
+    }
+  }
+
+  function pgPaint(c, o, withBackground, withDot) {
+    if (withBackground) {
+      c.fillStyle = o.bg;
+      c.fillRect(0, 0, pg.W, pg.H);
+      if (pg.img && o.imgAlpha > 0) {
+        c.globalAlpha = o.imgAlpha;
+        c.drawImage(pg.img, 0, 0, pg.W, pg.H);
+        c.globalAlpha = 1;
+      }
+    }
+    if (o.keep) {
+      c.drawImage(pg.cache, 0, 0);
+      if (pg.cur) drawStroke(c, pg.cur);
+    } else {
+      const now = performance.now();
+      while (pg.trail.length && now - pg.trail[0].t > o.trailMs) pg.trail.shift();
+      c.save();
+      c.strokeStyle = o.color; c.lineWidth = o.width;
+      c.lineCap = 'round'; c.lineJoin = 'round';
+      for (let i = 1; i < pg.trail.length; i++) {
+        const a = pg.trail[i - 1], b = pg.trail[i];
+        c.globalAlpha = o.alpha * Math.max(0, 1 - (now - b.t) / o.trailMs);
+        c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
+      }
+      c.restore();
+    }
+    if (withDot && o.dot && pg.dotPos && !pg.paused) {
+      c.save();
+      c.globalAlpha = 0.85;
+      c.fillStyle = o.dotColor;
+      c.beginPath();
+      c.arc(pg.dotPos.x, pg.dotPos.y, o.dotSize, 0, 2 * Math.PI);
+      c.fill();
+      c.restore();
+    }
+  }
+
+  function pgLoop() {
+    if (!pg.active) return;
+    const cv = $('pgCanvas');
+    pgPaint(cv.getContext('2d'), pgOpts(), true, true);
+    pg.raf = requestAnimationFrame(pgLoop);
+  }
+
+  function pgSetSize(w, h) {
+    pg.W = w; pg.H = h;
+    const cv = $('pgCanvas');
+    cv.width = w; cv.height = h;
+    pg.strokes = []; pg.cur = null; pg.trail = []; pg.smooth = [];
+    pgRebuildCache();
+  }
+
+  async function pgLoadImage(file) {
+    if (!file) return;
+    const img = new Image();
+    img.src = URL.createObjectURL(file);
+    try { await img.decode(); }
+    catch (e) { $('pgStatus').textContent = 'This file could not be opened as an image.'; return; }
+    const k = Math.min(1, MAX_PG_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    pg.img = img;
+    pg.name = stem(file.name);
+    pgSetSize(Math.round(img.naturalWidth * k), Math.round(img.naturalHeight * k));
+  }
+
+  function pgStatus() {
+    const t = pg.mode === 'mouse'
+      ? 'Move the mouse over the image to draw.'
+      : !camOn ? 'Start the camera, then calibrate.'
+      : !pg.calibrated ? 'Keep your face inside the preview, then calibrate.'
+      : pg.paused ? 'Paused. Press P to go on drawing.'
+      : 'Drawing with your eyes. Recalibrate if the line drifts away from where you look.';
+    $('pgStatus').textContent = t;
+    $('pgPause').textContent = pg.paused ? 'Resume' : 'Pause';
+  }
+
+  function openPlayground() {
+    show('playground');
+    pg.active = true;
+    setListeners(false);
+    if (camOn) {
+      webgazer.resume();
+      webgazer.showVideoPreview(!pg.calibrated && $('pgPreview').checked);
+      webgazer.showFaceFeedbackBox(!pg.calibrated);
+    }
+    pgOutputs();
+    pgStatus();
+    cancelAnimationFrame(pg.raf);
+    pgLoop();
+  }
+
+  function closePlayground() {
+    pg.active = false;
+    cancelAnimationFrame(pg.raf);
+    if (pg.rec) pg.rec.stop();
+    if (camOn) {
+      try { webgazer.showVideoPreview(false); webgazer.showFaceFeedbackBox(false); webgazer.pause(); } catch (e) { /* ignore */ }
+    }
+    show('setup');
+  }
+
+  async function pgStartCamera() {
+    $('pgCam').disabled = true;
+    try {
+      await ensureCamera();
+      setListeners(false);
+      webgazer.showVideoPreview($('pgPreview').checked);
+      webgazer.showPredictionPoints(false);
+      webgazer.showFaceOverlay(false);
+      webgazer.showFaceFeedbackBox(true);
+      $('pgCam').hidden = true;
+      $('pgCal').hidden = false;
+      $('pgPrevWrap').hidden = false;
+      pgStatus();
+    } catch (e) {
+      $('pgStatus').textContent = e && e.message ? e.message : 'The camera could not be started.';
+    }
+    $('pgCam').disabled = false;
+  }
+
+  async function pgCalibrate() {
+    pg.active = false;
+    cancelAnimationFrame(pg.raf);
+    pgLiftPen();
+    await enterFullscreen();
+    webgazer.showVideoPreview(false);
+    webgazer.showFaceFeedbackBox(false);
+    setListeners(false);
+    await instruct(CAL_TEXT, 'Start calibration');
+    await webgazer.clearData();
+    setListeners(true);
+    await sleep(400);
+    for (const [fx, fy] of shuffle(CAL)) await clickTarget(fx, fy, CLICKS_PER_POINT);
+    // Clicks on the panel must not train the tracker while drawing
+    setListeners(false);
+    pg.calibrated = true;
+    $('pgCal').textContent = 'Recalibrate';
+    openPlayground();
+  }
+
+  function pgDownload(name, blob) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+
+  function pgFileStem() {
+    const d = new Date();
+    const ts = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') +
+      '_' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + String(d.getSeconds()).padStart(2, '0');
+    return 'playground_' + (pg.name ? pg.name + '_' : '') + ts;
+  }
+
+  function pgSave(withBackground) {
+    const c = document.createElement('canvas');
+    c.width = pg.W; c.height = pg.H;
+    pgPaint(c.getContext('2d'), pgOpts(), withBackground, false);
+    c.toBlob(b => pgDownload(pgFileStem() + (withBackground ? '' : '_line') + '.png', b), 'image/png');
+  }
+
+  function pgToggleRecording() {
+    if (pg.rec) { pg.rec.stop(); return; }
+    const mime = pickMime();
+    const cv = $('pgCanvas');
+    if (mime === null || !cv.captureStream) { $('pgStatus').textContent = 'This browser cannot record video.'; return; }
+    pg.chunks = [];
+    const rec = new MediaRecorder(cv.captureStream(30), mime ? { mimeType: mime, videoBitsPerSecond: 8e6 } : {});
+    rec.ondataavailable = e => { if (e.data && e.data.size) pg.chunks.push(e.data); };
+    rec.onstop = () => {
+      const type = rec.mimeType || 'video/webm';
+      pgDownload(pgFileStem() + (type.includes('mp4') ? '.mp4' : '.webm'), new Blob(pg.chunks, { type }));
+      pg.rec = null;
+      $('pgRec').textContent = 'Record video';
+    };
+    rec.start(1000);
+    pg.rec = rec;
+    $('pgRec').textContent = 'Stop recording';
+  }
+
+  async function pgToggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch (e) { /* fullscreen is optional */ }
+  }
+
+  function pgTogglePanel() {
+    const hide = !$('playground').classList.contains('nopanel');
+    $('playground').classList.toggle('nopanel', hide);
+    $('pgHide').textContent = hide ? 'Show panel' : 'Hide panel';
+  }
+
+  function pgUndo() {
+    if (pg.cur && pg.cur.pts.length > 1) pg.cur = null;
+    else pg.strokes.pop();
+    pg.trail = [];
+    pgRebuildCache();
+  }
+
+  function pgClear() {
+    pg.strokes = []; pg.cur = null; pg.trail = [];
+    pgRebuildCache();
   }
 
   /* ---------- Analysis ---------- */
@@ -1910,6 +2315,39 @@
     if ((e.key === 's' || e.key === 'S') && skipNow) skipNow();
   });
   $('version').textContent = 'Version ' + VERSION;
+  // Playground
+  pgSetSize(1600, 1000);
+  $('tabPlay').onclick = openPlayground;
+  $('tabStudy').onclick = closePlayground;
+  $('pgFile').onchange = e => pgLoadImage(e.target.files[0]);
+  $('pgCam').onclick = pgStartCamera;
+  $('pgCal').onclick = pgCalibrate;
+  $('pgPreview').onchange = () => { if (camOn) webgazer.showVideoPreview($('pgPreview').checked); };
+  for (const r of document.querySelectorAll('input[name=pgMode]')) {
+    r.onchange = () => { pg.mode = r.value; pgLiftPen(); pg.dotPos = null; pgStatus(); };
+  }
+  $('pgCanvas').addEventListener('pointermove', e => { if (pg.mode === 'mouse') pgSample(e.clientX, e.clientY); });
+  $('pgCanvas').addEventListener('pointerleave', () => { if (pg.mode === 'mouse') { pg.dotPos = null; if ($('pgLift').checked) pgLiftPen(); } });
+  $('pgPause').onclick = () => { pg.paused = !pg.paused; pgLiftPen(); pgStatus(); };
+  $('pgUndo').onclick = pgUndo;
+  $('pgClear').onclick = pgClear;
+  // A new colour, width or opacity starts a new stroke, so the line drawn so far keeps its look
+  for (const id of ['pgColor', 'pgWidth', 'pgAlpha']) $(id).addEventListener('input', () => { pgEndStroke(); pgOutputs(); });
+  for (const id of ['pgTrail', 'pgSmooth', 'pgDotSize', 'pgImgAlpha']) $(id).addEventListener('input', pgOutputs);
+  $('pgSaveImg').onclick = () => pgSave(true);
+  $('pgSaveLine').onclick = () => pgSave(false);
+  $('pgRec').onclick = pgToggleRecording;
+  $('pgFull').onclick = pgToggleFullscreen;
+  $('pgHide').onclick = pgTogglePanel;
+  document.addEventListener('keydown', e => {
+    if (!pg.active || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.matches && e.target.matches('input[type=text], input[type=number]')) return;
+    const k = e.key.toLowerCase();
+    if (k === 'p') $('pgPause').click();
+    else if (k === 'z') pgUndo();
+    else if (k === 'c') pgClear();
+    else if (k === 'h') pgTogglePanel();
+  });
   $('startCam').onclick = () => (runNo > 1 ? startRerun() : startCamera());
   $('rerun').onclick = prepareRerun;
   $('toIntro').onclick = () => {

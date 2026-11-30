@@ -13,3 +13,7 @@ On the analysis page you can also replace the background of the plots with your 
 Fixations are detected from median-smoothed gaze. A fixation lasts as long as gaze stays within 3 degrees of its centre, must last at least 200 ms, and is merged with the next one when both lie within 3 degrees. All three values can be changed on the analysis page.
 
 Gaze estimation uses WebGazer.js 3.5.3 by the Brown WebGazer Team (Papoutsaki et al., 2016), included here under the GPLv3 licence, see WEBGAZER-LICENSE.md. Webcam eye tracking typically has an accuracy of several degrees of visual angle, so results support statements about larger regions of an image, not small details.
+
+## Playground
+
+The Playground tab on the start page lets you draw on an image with your eyes and watch the line appear live. Load an image, start the camera and calibrate, then look around the image. The panel on the right sets the line colour, width, opacity and smoothing, whether the whole line stays or only a fading trail, the gaze dot, and the image opacity. A change of colour, width or opacity starts a new stroke, so the line drawn so far keeps its look. Mouse input lets you try the settings without the camera. You can undo, clear, pause, save the picture or the line alone as PNG, and record the canvas as a video. Nothing is saved unless you press a save button. The Playground and the study share one calibration, so calibrating in one replaces the calibration of the other.
