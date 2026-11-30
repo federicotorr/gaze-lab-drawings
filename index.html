@@ -33,6 +33,7 @@
     color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px;
   }
   input[type=file] { display: block; margin-top: 6px; font: inherit; }
+  input[type=color] { display: block; width: 4em; height: 40px; margin-top: 4px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: transparent; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14em, 1fr)); gap: 0 16px; }
   .grid input { width: 100%; }
   button {
@@ -133,6 +134,34 @@
       <small>Videos play to the end.</small>
       <input id="imgdur" type="number" min="1" step="any" value="5" required>
     </label>
+    <h2>Gaze drawing in the overlay videos</h2>
+    <p class="muted">How the gaze line is drawn on top of each image or video in the overlay video.</p>
+    <label class="check"><input id="ovKeep" type="checkbox" checked> Keep the whole gaze line on the page. Turn this off to show only a short trail that fades.</label>
+    <div class="grid">
+      <label>Trail length in s
+        <small>Used only when the whole line is not kept.</small>
+        <input id="ovTrail" type="number" min="0.1" step="any" value="0.6">
+      </label>
+      <label>Line colour
+        <input id="ovColor" type="color" value="#ffdc00">
+      </label>
+      <label>Line width in px
+        <small>Pixels in the overlay video, which is at most 1280 px wide.</small>
+        <input id="ovWidth" type="number" min="0.5" step="any" value="3">
+      </label>
+      <label>Line opacity in %
+        <input id="ovAlpha" type="number" min="0" max="100" step="1" value="70">
+      </label>
+    </div>
+    <label class="check"><input id="ovDot" type="checkbox" checked> Show the current gaze point as a dot</label>
+    <div class="grid">
+      <label>Dot colour
+        <input id="ovDotColor" type="color" value="#ff2828">
+      </label>
+      <label>Dot radius in px
+        <input id="ovDotSize" type="number" min="1" step="any" value="16">
+      </label>
+    </div>
     <label>Images and videos
       <small>They are shown in the order you select them. Press S during viewing to skip one.</small>
       <input id="files" type="file" accept="image/*,video/*" multiple required>
@@ -322,7 +351,6 @@
   const VAL_SETTLE_MS = 900;
   const VAL_SAMPLE_MS = 1600;
   const MAX_VIDEO_WIDTH = 1280;
-  const TRAIL_MS = 600;
   // Analysis defaults used at the end of a session
   const DEFAULT_ANALYSIS = { dispDeg: 3, minDur: 200, maxGap: 150, mergeDeg: 3, sigmaDeg: 1.5, scanVideo: true, trailSec: null, start: null, end: null, frameTime: null };
   const MERGE_GAP_MS = 300;
@@ -583,6 +611,20 @@
     show('result');
   }
 
+  function overlayOptions() {
+    const num = (id, def) => { const v = parseFloat($(id).value); return isFinite(v) ? v : def; };
+    return {
+      keep: $('ovKeep').checked,
+      trailMs: Math.max(0.1, num('ovTrail', 0.6)) * 1000,
+      color: $('ovColor').value || '#ffdc00',
+      width: Math.max(0.5, num('ovWidth', 3)),
+      alpha: Math.min(1, Math.max(0, num('ovAlpha', 70) / 100)),
+      dot: $('ovDot').checked,
+      dotColor: $('ovDotColor').value || '#ff2828',
+      dotSize: Math.max(1, num('ovDotSize', 16))
+    };
+  }
+
   function pickMime() {
     if (!window.MediaRecorder) return null;
     for (const m of ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) {
@@ -660,23 +702,49 @@
         }
       };
 
+      const ov = overlayOptions();
+      // In keep mode the line is drawn once per new sample onto its own layer, which is then laid over every frame
+      const layer = document.createElement('canvas');
+      layer.width = cw; layer.height = ch;
+      const lctx = layer.getContext('2d');
+      lctx.lineWidth = ov.width; lctx.strokeStyle = ov.color;
+      lctx.lineCap = 'round'; lctx.lineJoin = 'round';
+      let drawnTo = 0;
       let running = true;
       const draw = () => {
         if (!running) return;
         ctx.drawImage(el, 0, 0, cw, ch);
         const now = performance.now() - t0;
-        while (trail.length && now - trail[0].t > TRAIL_MS) trail.shift();
-        if (trail.length) {
-          ctx.lineWidth = Math.max(2, cw / 400);
-          ctx.strokeStyle = 'rgba(255, 220, 0, 0.7)';
-          ctx.beginPath();
-          trail.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-          ctx.stroke();
+        if (ov.keep) {
+          for (; drawnTo < trail.length; drawnTo++) {
+            if (!drawnTo) continue;
+            const a = trail[drawnTo - 1], b = trail[drawnTo];
+            lctx.beginPath(); lctx.moveTo(a.x, a.y); lctx.lineTo(b.x, b.y); lctx.stroke();
+          }
+          ctx.globalAlpha = ov.alpha;
+          ctx.drawImage(layer, 0, 0);
+          ctx.globalAlpha = 1;
+        } else {
+          while (trail.length && now - trail[0].t > ov.trailMs) trail.shift();
+          if (trail.length > 1) {
+            ctx.save();
+            ctx.globalAlpha = ov.alpha;
+            ctx.lineWidth = ov.width; ctx.strokeStyle = ov.color;
+            ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+            ctx.beginPath();
+            trail.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+        if (ov.dot && trail.length) {
           const p = trail[trail.length - 1];
-          ctx.fillStyle = 'rgba(255, 40, 40, 0.7)';
+          ctx.globalAlpha = 0.85;
+          ctx.fillStyle = ov.dotColor;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, Math.max(8, cw / 80), 0, 2 * Math.PI);
+          ctx.arc(p.x, p.y, ov.dotSize, 0, 2 * Math.PI);
           ctx.fill();
+          ctx.globalAlpha = 1;
         }
         requestAnimationFrame(draw);
       };
