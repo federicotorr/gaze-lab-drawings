@@ -75,7 +75,13 @@
   ol.steps li > strong:first-child { display: block; }
 
   #stage { position: fixed; inset: 0; z-index: 1000; background: var(--bg); }
-  #hud { position: fixed; top: 12px; left: 0; right: 0; text-align: center; color: var(--muted); margin: 0 auto; }
+  .instr {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(36em, calc(100% - 48px)); text-align: center; font-size: 20px; line-height: 1.5;
+  }
+  .instr h2 { font-size: 26px; margin: 0 0 16px; }
+  .instr p { max-width: none; margin: 0 0 14px; }
+  .instr .row { justify-content: center; margin-top: 28px; }
   .dot {
     position: fixed; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0;
     border-radius: 50%; border: 2px solid var(--cal); background: transparent; cursor: pointer;
@@ -133,7 +139,7 @@
     </label>
     <div id="setupAoi" hidden>
       <h2>Areas of interest, optional</h2>
-      <p class="muted">Define the areas once and reuse them for every participant. The first time, draw the areas on the images and click Export AOI file to save <code>aois.csv</code>. For every later participant, select the same images and click Import AOI file. The session then writes the areas into the gaze table, and <code>aois.csv</code> is also among the downloads at the end.</p>
+      <p class="muted">The selected images stay hidden, so a participant does not see them before the session. Click Define AOIs to show them and draw the areas. You can also define the areas after the session on the analysis page and export <code>aois.csv</code> for the R script. If you import or draw areas here, the session also writes them into the gaze table.</p>
       <div id="setupAoiSlot"></div>
     </div>
     <div class="row"><button id="startCam" type="button">Start camera</button></div>
@@ -171,7 +177,10 @@
 </section>
 
 <div id="stage" hidden>
-  <p id="hud"></p>
+  <div id="instr" class="instr" hidden>
+    <div id="instrText"></div>
+    <div class="row"><button id="instrGo" type="button">Start</button></div>
+  </div>
   <button id="target" class="dot" type="button" hidden aria-label="Calibration target"></button>
   <div id="probe" class="dot probe" hidden></div>
 </div>
@@ -232,31 +241,34 @@
 
     <h2>Backgrounds and areas of interest</h2>
     <p id="aoiEmpty" class="muted">Load at least one gaze table to change backgrounds or draw areas of interest.</p>
-    <p id="anBgHelp" hidden>To show the plots on your own version of an image, for example one where you marked the areas in Photoshop or Illustrator, choose the stimulus and click Replace background. It should have the same proportions as the original.</p>
+    <p id="anBgHelp" hidden>Click Define AOIs to draw the areas and export <code>aois.csv</code> for the R script. To show the plots on your own version of an image, for example one where you marked the areas in Photoshop or Illustrator, click Define AOIs, choose the stimulus and click Replace background. It should have the same proportions as the original.</p>
     <div id="anAoiSlot">
       <div id="aoiEditor" hidden>
-        <p>Choose a stimulus and drag on the image to draw a rectangle, then give it a name. Where rectangles overlap, the one drawn later counts. Fixations outside every area are labelled none. Export AOI file saves all areas as <code>aois.csv</code>, and Import AOI file loads it again for the next participant.</p>
         <div class="row">
-          <select id="aoiStim" aria-label="Stimulus"></select>
-          <button id="bgReplace" class="secondary small" type="button">Replace background</button>
-          <button id="bgReset" class="secondary small" type="button" hidden>Use the original</button>
-          <input id="bgFile" type="file" accept="image/*" hidden>
-          <span id="aoiFrameBox" class="inline" hidden>
-            <input id="aoiFrame" type="number" min="0" step="any" aria-label="Video frame in seconds">
-            <button id="aoiShowFrame" class="secondary small" type="button">Show video frame at this second</button>
-          </span>
-        </div>
-        <div class="row">
-          <button id="aoiLoad" type="button">Import AOI file</button>
-          <button id="aoiSave" type="button">Export AOI file</button>
+          <button id="aoiToggle" type="button" aria-expanded="false" aria-controls="aoiPanel">Define AOIs</button>
+          <button id="aoiLoad" class="secondary" type="button">Import AOI file</button>
+          <button id="aoiSave" class="secondary" type="button">Export AOI file</button>
           <input id="aoiFile" type="file" accept=".csv,text/csv" hidden>
         </div>
         <p id="aoiStatus" class="muted" role="status"></p>
-        <p id="bgNote" class="muted" hidden></p>
-        <canvas id="aoiCanvas" width="16" height="9"></canvas>
-        <div id="aoiList"></div>
-        <div class="row">
-          <button id="aoiClear" class="secondary small" type="button">Remove all areas on this stimulus</button>
+        <div id="aoiPanel" hidden>
+          <p>Choose a stimulus and drag on the image to draw a rectangle, then give it a name. Where rectangles overlap, the one drawn later counts. Fixations outside every area are labelled none. Export AOI file saves all areas as <code>aois.csv</code>, which the R script and Import AOI file both read.</p>
+          <div class="row">
+            <select id="aoiStim" aria-label="Stimulus"></select>
+            <button id="bgReplace" class="secondary small" type="button">Replace background</button>
+            <button id="bgReset" class="secondary small" type="button" hidden>Use the original</button>
+            <input id="bgFile" type="file" accept="image/*" hidden>
+            <span id="aoiFrameBox" class="inline" hidden>
+              <input id="aoiFrame" type="number" min="0" step="any" aria-label="Video frame in seconds">
+              <button id="aoiShowFrame" class="secondary small" type="button">Show video frame at this second</button>
+            </span>
+          </div>
+          <p id="bgNote" class="muted" hidden></p>
+          <canvas id="aoiCanvas" width="16" height="9"></canvas>
+          <div id="aoiList"></div>
+          <div class="row">
+            <button id="aoiClear" class="secondary small" type="button">Remove all areas on this stimulus</button>
+          </div>
         </div>
       </div>
     </div>
@@ -316,7 +328,24 @@
   const MERGE_GAP_MS = 300;
   const SMOOTH_HALF_MS = 100;
   const OUTSIDE_MS = 60;
-  const VERSION = '2026-11-12 p';
+  const VERSION = '2026-11-30 a';
+
+  // Instruction screens shown in the middle of the screen before each procedure
+  const CAL_TEXT =
+    '<h2>Calibration</h2>' +
+    '<p><span class="cal-word">Green</span> circles appear one at a time in different places on the screen.</p>' +
+    '<p>Look at the centre of each green circle and <strong>click it ' + CLICKS_PER_POINT + ' times</strong> while you keep looking at it.</p>' +
+    '<p>Keep your head still.</p>';
+  const VAL_TEXT =
+    '<h2>Accuracy check</h2>' +
+    '<p><span class="probe-word">Orange</span> circles appear one at a time.</p>' +
+    '<p>Look at the centre of each orange circle until it disappears. <strong>Do not click.</strong></p>' +
+    '<p>Keep your head still.</p>';
+  const POST_TEXT =
+    '<h2>Final accuracy check</h2>' +
+    '<p>The <span class="probe-word">orange</span> circles appear once more.</p>' +
+    '<p>Look at the centre of each orange circle until it disappears. <strong>Do not click.</strong></p>' +
+    '<p>Keep your head still.</p>';
 
   const SCAN_COLOUR = '#1565c0';
   const SCAN_FILL = 'rgba(21, 101, 192, 0.85)';
@@ -326,8 +355,8 @@
   const COLS = ['participant','run','stimulus_index','stimulus','stimulus_type','t_ms','media_time_s',
                 'x_screen','y_screen','x_stim','y_stim','on_stimulus','stim_w','stim_h','stim_px_per_deg','aoi'];
   const GAZE_COLS = COLS.concat(['fixation', 'fixation_aoi']);
-  const FIX_COLS = ['participant','run','stimulus','fixation','start_ms','end_ms','duration_ms','media_start_s',
-                    'x_stim','y_stim','n_samples'];
+  const FIX_COLS = ['participant','run','stimulus','stimulus_type','stim_w','stim_h','fixation','start_ms','end_ms',
+                    'duration_ms','media_start_s','x_stim','y_stim','n_samples'];
   const AOI_COLS = ['participant','run','stimulus','aoi','fixation_count','dwell_ms','dwell_share',
                     'time_to_first_fixation_ms','visits'];
   const AOI_FILE_COLS = ['stimulus','aoi','x','y','width','height','stim_w','stim_h','from_s','to_s'];
@@ -403,6 +432,7 @@
 
   async function startCamera() {
     if (!$('setupForm').reportValidity()) return;
+    setPanel(false);
     pid = $('pid').value.trim();
     $('camError').textContent = '';
     if (typeof webgazer === 'undefined') {
@@ -427,6 +457,26 @@
       $('camError').textContent = e && e.message ? e.message : 'The camera could not be started.';
     }
     $('startCam').disabled = false;
+  }
+
+  // Shows an instruction in the middle of the stage and waits until the participant starts.
+  // The instruction disappears before the procedure begins.
+  function instruct(html, label) {
+    return new Promise(resolve => {
+      show('stage');
+      $('target').hidden = true;
+      $('probe').hidden = true;
+      $('instrText').innerHTML = html;
+      const go = $('instrGo');
+      go.textContent = label;
+      $('instr').hidden = false;
+      go.focus();
+      go.onclick = () => {
+        go.onclick = null;
+        $('instr').hidden = true;
+        resolve();
+      };
+    });
   }
 
   function clickTarget(fx, fy, n) {
@@ -457,11 +507,9 @@
     return { tx, ty, n, offsetPx: sum / n, precisionPx: Math.sqrt(ss / (n - 1)) };
   }
 
-  async function runValidation(message) {
+  async function runValidation(html) {
     setListeners(false);
-    show('stage');
-    $('target').hidden = true;
-    $('hud').textContent = message;
+    await instruct(html, 'Start the check');
     await sleep(800);
     const points = [];
     for (const [fx, fy] of shuffle(VAL)) {
@@ -521,15 +569,16 @@
 
   async function calibrate() {
     calibratedInRun = runNo;
-    setListeners(true);
-    await webgazer.clearData();
     await enterFullscreen();
     webgazer.showVideoPreview(false);
-    show('stage');
-    $('probe').hidden = true;
-    $('hud').textContent = 'Look at each green circle and click it ' + CLICKS_PER_POINT + ' times. Keep your head still.';
+    // The click on the start button must not count as calibration data
+    setListeners(false);
+    await instruct(CAL_TEXT, 'Start calibration');
+    await webgazer.clearData();
+    setListeners(true);
+    await sleep(400);
     for (const [fx, fy] of shuffle(CAL)) await clickTarget(fx, fy, CLICKS_PER_POINT);
-    preVal = await runValidation('Look at each orange circle without moving your head. Do not click.');
+    preVal = await runValidation(VAL_TEXT);
     renderResult(preVal);
     show('result');
   }
@@ -706,10 +755,11 @@
   async function startRerun() {
     if (!$('setupForm').reportValidity()) return;
     if (!$('files').files.length) { $('camError').textContent = 'Select at least one image or video.'; return; }
+    setPanel(false);
     $('camError').textContent = '';
     webgazer.resume();
     await enterFullscreen();
-    preVal = await runValidation('Look at each orange circle without moving your head. Do not click.');
+    preVal = await runValidation(VAL_TEXT);
     renderResult(preVal);
     show('result');
   }
@@ -722,9 +772,7 @@
       try { await runStimulus(files[i], i); }
       catch (e) { errors.push(files[i].name + ' ' + (e && e.message ? e.message : 'failed')); }
     }
-    postVal = $('postCheck').checked
-      ? await runValidation('Final check. Look at each orange circle without moving your head. Do not click.')
-      : null;
+    postVal = $('postCheck').checked ? await runValidation(POST_TEXT) : null;
     await finish(files);
   }
 
@@ -755,7 +803,7 @@
       ? 'Mean validation offset was ' + fmt(preVal) + ' before viewing and ' + fmt(postVal) + ' after viewing.'
       : 'Mean validation offset was ' + fmt(preVal) + ' before viewing.';
     text += ' ' + rateText(rows.map(normalise));
-    if (sessionAois.length) text += ' The file aois.csv holds the areas of interest. Import it on the start page for the next participant.';
+    if (sessionAois.length) text += ' The file aois.csv holds the areas of interest. Import it on the start page for the next participant, or put it in the data folder of the R script.';
     if (errors.length) text += ' Some stimuli could not be shown. ' + errors.join('. ') + '.';
     $('summary').textContent = text;
     show('done');
@@ -1303,7 +1351,8 @@
         const fx = fixationsFor(ps, opt);
         for (const f of fx) f.aoiIdx = aoiIndex(f, list, type);
         fx.forEach((f, i) => fixRows.push({
-          participant: ps[0].participant, run: ps[0].run, stimulus: stim, fixation: i + 1,
+          participant: ps[0].participant, run: ps[0].run, stimulus: stim,
+          stimulus_type: type, stim_w: W, stim_h: H, fixation: i + 1,
           start_ms: Math.round(f.start), end_ms: Math.round(f.end), duration_ms: Math.round(f.dur),
           media_start_s: +f.mt.toFixed(3), x_stim: +f.x.toFixed(1), y_stim: +f.y.toFixed(1), n_samples: f.n,
           aoi: f.aoiIdx >= 0 ? list[f.aoiIdx].name : 'none'
@@ -1366,11 +1415,23 @@
 
   // The editor is one block of the page. It sits on the start page while stimuli are chosen
   // and moves to the analysis page when recordings are analysed. Areas are kept per file name.
+  // The images are only shown after Define AOIs is clicked, so a participant does not see them early.
+  function setPanel(open) {
+    $('aoiPanel').hidden = !open;
+    const b = $('aoiToggle');
+    b.textContent = open ? 'Hide image' : 'Define AOIs';
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) drawEditor();
+  }
+
   function setEditor(mode, stimuli, media) {
+    // On the start page the image is hidden again whenever the selection changes
+    const closePanel = mode !== ed.mode || mode === 'setup';
     ed.mode = mode;
     ed.stimuli = stimuli;
     ed.media = media;
     $(mode === 'setup' ? 'setupAoiSlot' : 'anAoiSlot').append($('aoiEditor'));
+    if (closePanel) setPanel(false);
     $('bgReplace').hidden = mode === 'setup';
     $('aoiStatus').textContent = '';
     const sel = $('aoiStim');
@@ -1661,7 +1722,7 @@
 
   function exportAois() {
     const out = aoiTableRows(ed.stimuli);
-    if (!out.length) { $('aoiStatus').textContent = 'There are no areas to export yet.'; return; }
+    if (!out.length) { $('aoiStatus').textContent = 'There are no areas to export yet. Click Define AOIs to draw them.'; return; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(csvBlob(out, AOI_FILE_COLS));
     a.download = 'aois.csv';
@@ -1801,6 +1862,7 @@
   $('anRun').onclick = runAnalyse;
   $('anExport').onclick = exportGazeTables;
   for (const id of ['anCsv', 'anMedia', 'anSession']) $(id).onchange = loadFromInputs;
+  $('aoiToggle').onclick = () => setPanel($('aoiPanel').hidden);
   $('aoiStim').onchange = () => selectStimulus($('aoiStim').value);
   $('aoiShowFrame').onclick = () => { if (ed.stim) loadEditorBackground(parseFloat($('aoiFrame').value)); };
   $('anAcc').oninput = renderAoiList;
