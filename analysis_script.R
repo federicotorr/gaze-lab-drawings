@@ -1,31 +1,123 @@
-# This is a script that collects all the ***_fixations.csv files in the "data" folder and does descriptive statistics (time course and bar plots of fixations within each AOI)
+# Collects all *_fixations.csv files in the "data" folder, labels every fixation with the area of
+# interest (AOI) it falls in, and plots time courses and bar plots of fixation time per AOI.
+
+
 library(readr); library(dplyr); library(tidyr); library(purrr); library(ggplot2)
 
-data_dir <- file.path(dirname(rstudioapi::getSourceEditorContext()$path), "data")
+script_dir <- tryCatch(dirname(rstudioapi::getSourceEditorContext()$path), error = function(e) getwd())
+data_dir <- file.path(script_dir, "data")
+aoi_file <- file.path(data_dir, "aois.csv")
 bin_ms   <- 100    # width of each time bin in ms. Webcam gaze changes about every 33 ms,
 # so bins narrower than that add no information
 
-# Read all *_fixations.csv. One row per fixation, with start and end in ms from stimulus onset
-# and the AOI the fixation fell in ("none" = outside every AOI).
+# ---- Fixations ----------------------------------------------------------------------------------
+# One row per fixation. start_ms and end_ms run from stimulus onset, x_stim and y_stim are the
+# fixation centre in pixels of the original image or video, origin top left.
 files <- list.files(data_dir, pattern = "_fixations\\.csv$", full.names = TRUE)
 if (length(files) == 0) stop("No *_fixations.csv found in: ", data_dir)
+
+num_cols <- c("run", "fixation", "start_ms", "end_ms", "duration_ms", "media_start_s",
+              "x_stim", "y_stim", "n_samples", "stim_w", "stim_h")
 fix <- files |>
-  map_dfr(read_csv, show_col_types = FALSE,
-          col_types = cols(participant = col_character(), stimulus = col_character(),
-                           aoi = col_character())) |>
-  mutate(run = if ("run" %in% names(pick(everything()))) coalesce(as.integer(run), 1L) else 1L) |>
+  map_dfr(read_csv, col_types = cols(.default = col_character())) |>
+  mutate(across(any_of(num_cols), as.numeric))
+if (!"run" %in% names(fix)) fix$run <- 1
+if (!"stimulus_type" %in% names(fix)) fix$stimulus_type <- NA_character_   # tables from older app versions
+
+fix <- fix |>
+  mutate(run = coalesce(as.integer(run), 1L)) |>
   # a participant can appear both in their own file and in a pooled_ file
   distinct(participant, run, stimulus, fixation, .keep_all = TRUE) |>
   # each repeated run of the same person counts as its own unit, for example P01_run2
-  mutate(participant = if_else(run > 1, paste0(participant, "_run", run), participant))
-if (!"aoi" %in% names(fix) || all(is.na(fix$aoi)))
-  stop("The fixation tables have no AOI labels. Define the AOIs in the app before the session or on the analysis page.")
+  mutate(participant = if_else(run > 1, paste0(participant, "_run", run), participant),
+         fid = row_number())
 
-# The AOIs of each stimulus, without fixations outside every AOI
-aois <- fix |>
-  filter(!is.na(aoi), aoi != "none") |>
-  distinct(stimulus, aoi)
+# ---- AOIs ---------------------------------------------------------------------------------------
+if (file.exists(aoi_file)) {
+  # aois.csv may have been saved by Excel with semicolons and decimal commas
+  first_line <- readLines(aoi_file, n = 1, warn = FALSE)
+  semi <- grepl(";", first_line) && !grepl(",", first_line)
+  dec  <- locale(decimal_mark = if (semi) "," else ".")
+  aoi_def <- read_delim(aoi_file, delim = if (semi) ";" else ",",
+                        col_types = cols(.default = col_character()))
+  
+  missing <- setdiff(c("stimulus", "aoi", "x", "y", "width", "height"), names(aoi_def))
+  if (length(missing)) stop("aois.csv lacks the column(s): ", paste(missing, collapse = ", "))
+  for (col in c("stim_w", "stim_h", "from_s", "to_s"))
+    if (!col %in% names(aoi_def)) aoi_def[[col]] <- NA_character_
+  
+  aoi_def <- aoi_def |>
+    mutate(across(c(x, y, width, height, stim_w, stim_h, from_s, to_s), ~ parse_double(.x, locale = dec))) |>
+    group_by(stimulus) |>
+    mutate(order = row_number(),
+           aoi = if_else(is.na(aoi) | aoi == "", paste("AOI", order), aoi)) |>
+    ungroup() |>
+    filter(!is.na(x), !is.na(y), width > 0, height > 0)
+  
+  # If aois.csv was drawn on a version of the stimulus with another pixel size,
+  # rescale the areas to the size recorded in the fixation tables
+  if (all(c("stim_w", "stim_h") %in% names(fix))) {
+    sizes <- fix |> group_by(stimulus) |>
+      summarise(fw = first(stim_w), fh = first(stim_h), .groups = "drop")
+  } else {
+    sizes <- tibble(stimulus = character(), fw = numeric(), fh = numeric())
+  }
+  aoi_def <- aoi_def |>
+    left_join(sizes, by = "stimulus") |>
+    mutate(sx = if_else(!is.na(fw) & !is.na(stim_w) & stim_w > 0, fw / stim_w, 1),
+           sy = if_else(!is.na(fh) & !is.na(stim_h) & stim_h > 0, fh / stim_h, 1),
+           x = x * sx, width = width * sx, y = y * sy, height = height * sy) |>
+    select(stimulus, aoi, order, x, y, width, height, from_s, to_s)
+  
+  # Every fixation tested against every area of its stimulus. The last matching area wins.
+  hits <- fix |>
+    select(fid, stimulus, stimulus_type, x_stim, y_stim, media_start_s) |>
+    inner_join(aoi_def, by = "stimulus", relationship = "many-to-many") |>
+    filter(x_stim >= x, x_stim <= x + width, y_stim >= y, y_stim <= y + height,
+           # time windows apply to videos only, as in the app
+           (!is.na(stimulus_type) & stimulus_type != "video") |
+             ((is.na(from_s) | media_start_s >= from_s) & (is.na(to_s) | media_start_s <= to_s))) |>
+    group_by(fid) |>
+    slice_max(order, n = 1, with_ties = FALSE) |>
+    ungroup() |>
+    select(fid, aoi_r = aoi)
+  
+  fix <- fix |>
+    select(-any_of("aoi")) |>
+    left_join(hits, by = "fid") |>
+    mutate(aoi = coalesce(aoi_r, "none")) |>
+    select(-aoi_r)
+  
+  no_area <- setdiff(unique(fix$stimulus), aoi_def$stimulus)
+  if (length(no_area))
+    message("aois.csv has no areas for: ", paste(no_area, collapse = ", "),
+            ". Their fixations are labelled none and left out of the plots.")
+  unused <- setdiff(unique(aoi_def$stimulus), fix$stimulus)
+  if (length(unused))
+    message("aois.csv has areas for stimuli without fixations: ", paste(unused, collapse = ", "),
+            ". Check that the file names match.")
+  message("AOIs taken from ", aoi_file)
+  
+  # The AOIs of each stimulus in the order of aois.csv, including areas nobody fixated
+  aois <- aoi_def |>
+    semi_join(fix, by = "stimulus") |>
+    arrange(stimulus, order) |>
+    distinct(stimulus, aoi)
+} else {
+  if (!"aoi" %in% names(fix) || all(is.na(fix$aoi) | fix$aoi == ""))
+    stop("There is no aois.csv in ", data_dir, " and the fixation tables have no AOI labels. ",
+         "Define the AOIs in the app, export aois.csv and put it in the data folder.")
+  fix <- fix |> mutate(aoi = if_else(is.na(aoi) | aoi == "", "none", aoi))
+  message("No aois.csv found, so the AOI labels in the fixation tables are used.")
+  aois <- fix |>
+    filter(aoi != "none") |>
+    distinct(stimulus, aoi)
+}
 
+# The labelled fixations, for statistics elsewhere
+write_csv(select(fix, -fid), file.path(data_dir, "fixations_labelled.csv"))
+
+# ---- Time course --------------------------------------------------------------------------------
 # Time bins per stimulus, up to the end of the last fixation on that stimulus
 bins <- fix |>
   group_by(stimulus) |>
@@ -47,7 +139,8 @@ by_bin <- distinct(fix, participant, stimulus) |>
   inner_join(aois, by = "stimulus", relationship = "many-to-many") |>
   inner_join(bins, by = "stimulus", relationship = "many-to-many") |>
   left_join(binned, by = c("participant", "stimulus", "aoi", "bin_start")) |>
-  mutate(prop = coalesce(prop, 0), time_s = (bin_start + bin_ms / 2) / 1000)
+  mutate(prop = coalesce(prop, 0), time_s = (bin_start + bin_ms / 2) / 1000,
+         aoi = factor(aoi, levels = unique(aois$aoi)))
 
 se <- function(x) if (length(x) > 1) sd(x) / sqrt(length(x)) else NA_real_
 
@@ -70,6 +163,7 @@ print(
     theme_minimal(base_size = 12)
 )
 
+# ---- Total fixation time ------------------------------------------------------------------------
 # Barplot: total fixation time per AOI (mean +/- SE across participants, dots = participants)
 by_part <- by_bin |>
   group_by(participant, stimulus, aoi) |>
@@ -85,7 +179,7 @@ print(
     geom_errorbar(aes(ymin = pmax(0, m - se), ymax = m + se), width = 0.2, na.rm = TRUE) +
     geom_point(data = by_part, aes(y = dwell_s), shape = 21, fill = "white", size = 2,
                position = position_jitter(width = 0.12, height = 0, seed = 1)) +
-    facet_wrap(~ stimulus, labeller = label_wrap_gen(40)) +
+    facet_wrap(~ stimulus, scales = "free_x", labeller = label_wrap_gen(40)) +
     labs(x = "AOI", y = "Total fixation time (s)") +
     theme_minimal(base_size = 12)
 )
